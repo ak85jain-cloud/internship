@@ -116,41 +116,11 @@ def verify_pw(plain_password: str, stored_hash: str) -> bool:
         stored_hash.encode("utf-8"),
     )
 
-
 #only admin tasks
 def Require_admin(current_user = Depends(Get_current_user))-> dict:  # noqa: B008
     if current_user["clearence"]!= "admin":    #special code require for admin access
         raise HTTPException(status_code=403,detail= "UNauthorized access admin powers req")
     return current_user
-
-# @app.get("/users/{username}/rentals")
-# def get_user_rentals(current_user= Depends(Get_current_user),db=Depends(get_db)):  
-#     with db.cursor() as cursor:
-#         cursor.execute(
-#             """
-#             SELECT user_id
-#             FROM users
-#             WHERE user_id = %s
-#             """,
-#             (current_user["user_id"],),
-#                         )
-#         if cursor.fetchone()==None:
-#                 raise HTTPException(status_code=404, detail="User not found")
-#     with db.cursor() as cursor:
-#             cursor.execute( 
-#                         """
-#                         SELECT name_of_movie
-#                         FROM rentals
-#                         WHERE person_id=%s AND date_of_return IS NULL
-#                         ORDER BY id ASC
-#                         """,
-#                         (current_user["user_id"],),
-#             )
-#             active_rentals= [row["name_of_movie"] for row in cursor.fetchall()]
-#     return{
-#             "user id":current_user["user_id"],
-#             "active titles":active_rentals
-#         }
 
 @app.get("/users")
 def get_users(db=Depends(get_db),current_user = Depends(Require_admin)):  # noqa: B008
