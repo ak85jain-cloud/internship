@@ -92,7 +92,7 @@ elif st.session_state["page"] == "Login":
                 else:
                     try:
                         response = requests.post(
-                            f"{API_URL}/login_by_user",
+                            f"{API_URL}/token",
                             data={
                                 "username": username.strip(),
                                 "password": password,
@@ -126,20 +126,18 @@ elif st.session_state["page"] == "Register":
     with st.form("Create user"):
         username = st.text_input("Enter username")
         password = st.text_input("Enter password", type="password")
-        clearence = st.text_input("Enter Clearence")
         submit = st.form_submit_button("Register")
 
         if submit:
-            if username.strip() == "" or clearence.strip() == "" or password == "":
+            if username.strip() == ""  or password == "":
                 st.error("Please fill all required fields (username, password, clearence)")
             else:
                 try:
                     response = requests.post(
-                        f"{API_URL}/user",
+                        f"{API_URL}/Register",
                         json={
                             "username": username.strip(),
                             "password": password,
-                            "clearence": clearence.strip(),
                              },
                         timeout=5,
                     )
@@ -171,7 +169,7 @@ elif st.session_state["page"] == "User Actions":
                 else:
                     try:
                         res = requests.post(
-                            f"{API_URL}/rent",
+                            f"{API_URL}/movies/{mov_name}/rent",
                             params={"mov_name": mov_name.strip()},
                             headers=auth_headers(),
                             timeout=5,
@@ -191,7 +189,7 @@ elif st.session_state["page"] == "User Actions":
                 else:
                     try:
                         res = requests.post(
-                            f"{API_URL}/return",
+                            f"{API_URL}/movies/{mov_name}/return",
                             params={"mov_name": mov_name.strip()},
                             headers=auth_headers(),
                             timeout=5,
@@ -204,19 +202,21 @@ elif st.session_state["page"] == "User Actions":
                     except requests.RequestException as exc:
                         st.error(f"Cannot reach FastAPI backend: {exc}")
 
-        st.subheader("My Active Rentals")
-        if st.button("Refresh Active Rentals"):
+        st.subheader("My Rental History")
+        if st.button("Refresh Rentals"):
             try:
                 res = requests.get(
-                    f"{API_URL}/users/{st.session_state['username']}/rentals",
-                    timeout=5,
-                )
+                f"{API_URL}/users/me/rentals",
+                headers=auth_headers(),
+                timeout=5,
+            )
                 if res.status_code == 200:
                     st.json(res.json())
                 else:
                     st.error(f"Error ({res.status_code}): {res.text}")
             except requests.RequestException as exc:
                 st.error(f"Cannot reach FastAPI backend: {exc}")
+
 
 
 # Admin 
@@ -238,7 +238,7 @@ elif st.session_state["page"] == "Admin Dashboard":
                 else:
                     try:
                         res = requests.post(
-                            f"{API_URL}/moviecreate",
+                            f"{API_URL}/movies/",
                             json={
                                 "mov_name": new_mov_name.strip(),
                                 "mov_Rating": int(new_mov_rating),
@@ -256,18 +256,17 @@ elif st.session_state["page"] == "Admin Dashboard":
 
         st.subheader("Update Movie")
         with st.form("update_movie_form"):
-            old_name = st.text_input("Current Movie Name")
+            mov_id = st.text_input("Current Movie id")
             updated_name = st.text_input("New Movie Name")
             updated_rating = st.number_input("New Rating", min_value=0, max_value=10, step=1, value=8)
             upd_submit = st.form_submit_button("Update Movie")
-
             if upd_submit:
-                if old_name.strip() == "" or updated_name.strip() == "":
-                    st.error("Both current and new movie names are required.")
+                if mov_id == "" or updated_name.strip() == "":
+                    st.error("entered invalid id or invalid updated name")
                 else:
                     try:
                         res = requests.patch(
-                            f"{API_URL}/movies/{old_name.strip()}",
+                            f"{API_URL}/movies/{mov_id}",
                             json={
                                 "name": updated_name.strip(),
                                 "rating": int(updated_rating),
@@ -284,14 +283,14 @@ elif st.session_state["page"] == "Admin Dashboard":
                         st.error(f"Cannot reach FastAPI backend: {exc}")
 
         st.subheader("Delete Movie")
-        del_name = st.text_input("Movie Name to Delete")
+        del_id = st.text_input("Movie Name to Delete")
         if st.button("Delete Movie"):
-            if del_name.strip() == "":
-                st.error("Enter a movie name to delete.")
+            if del_id == "":
+                st.error("Enter a valid id")
             else:
                 try:
                     res = requests.delete(
-                        f"{API_URL}/movie/{del_name.strip()}",
+                        f"{API_URL}/movie/{int(del_id.strip())}",
                         headers=auth_headers(),
                         timeout=5,
                     )
@@ -303,13 +302,3 @@ elif st.session_state["page"] == "Admin Dashboard":
                 except requests.RequestException as exc:
                     st.error(f"Cannot reach FastAPI backend: {exc}")
 
-        st.subheader("Rental History")
-        if st.button("Load Rental History"):
-            try:
-                res = requests.get(f"{API_URL}/rental-history", timeout=5)
-                if res.status_code == 200:
-                    st.json(res.json())
-                else:
-                    st.error(f"Error ({res.status_code}): {res.text}")
-            except requests.RequestException as exc:
-                st.error(f"Cannot reach FastAPI backend: {exc}")
