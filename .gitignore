@@ -6,3 +6,8 @@ __pycache__/
 
 __pycache__/
 *.pyc
+
+2/my_env.env
+2/tempCodeRunnerFile.py
+l
+!my_env.env.example
