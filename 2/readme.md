@@ -43,6 +43,7 @@ Core Features
         uvicorn work_2:app --reload --host 127.0.0.1 --port 8000
     for streamlit startup(streamlitUI.py)
         streamlit run streamlitUI.py
+        
 6.
 | Method | Endpoint | Access Level | Description |
 | :--- | :--- | :--- | :--- |
