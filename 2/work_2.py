@@ -24,6 +24,7 @@ if not SECRET_KEY:
 ALGORITHM = "HS256"
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
+
 def get_db():
     password_checked=os.getenv("MYSQL_PASSWORD")
     if not password_checked:

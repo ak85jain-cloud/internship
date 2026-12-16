@@ -26,6 +26,7 @@ if "token" not in st.session_state:
 if "clearence" not in st.session_state:
      st.session_state["clearence"] = ""
 
+
 def auth_headers() -> dict[str, str]:
     if st.session_state["token"]:
         return {"Authorization": f"Bearer {st.session_state['token']}"}
