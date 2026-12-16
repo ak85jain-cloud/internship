@@ -18,16 +18,21 @@ from pymysql.cursors import DictCursor
 
 app = FastAPI()
 
-SECRET_KEY=os.getenv("SECRET_KEY","dev-only-change-in-production")
+SECRET_KEY=os.getenv("SECRET_KEY")
+if not SECRET_KEY:
+     raise RuntimeError("SECRET KEY NOT CONFIGURED")
 ALGORITHM = "HS256"
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 def get_db():
+    password_checked=os.getenv("MYSQL_PASSWORD")
+    if not password_checked:
+                raise RuntimeError("no password entered")
     conn = pymysql.connect(
         host=os.getenv("MYSQL_HOST", "localhost"),
         port=int(os.getenv("MYSQL_PORT", "3306")),
         user=os.getenv("MYSQL_USER", "root"),
-        password=os.getenv("MYSQL_PASSWORD", ""),
+        password=password_checked,
         database=os.getenv("MYSQL_DATABASE", "movie_rental_db"),
         cursorclass=DictCursor,
         autocommit=False,
@@ -45,10 +50,11 @@ class user(BaseModel):
 
 
 class rental_block(BaseModel):
-    person_name:str
-    name_of_movie: str
-    date_of_rent:datetime
-    date_of_return:datetime| None=None
+    person_id: int
+    date_of_rent: datetime
+    date_of_return: datetime | None = None
+    mov_id: int
+
 
 class login_by_user(BaseModel):
     username:str
@@ -62,6 +68,7 @@ class movie(BaseModel):
     mov_name:str
     mov_Rating:int = Field(ge=0, le=10)
     mov_status:bool=True
+    mov_id:int
 
 class movieupdate(BaseModel):
     name: str 
@@ -132,7 +139,8 @@ def get_users(db=Depends(get_db),current_user = Depends(Require_admin)):  # noqa
             ORDER BY user_id ASC
             """
         )
-    return cursor.fetchall()
+        now_users = cursor.fetchall()
+    return now_users
 
 @app.post("/movies/")
 def upload_movie(new_movie:moviecreate,admin_user=Depends(Require_admin),db=Depends(get_db)):  # noqa: B008
@@ -220,7 +228,7 @@ def get_rental_history(db=Depends(get_db),user=Depends(Get_current_user)):  # no
         with db.cursor() as cursor:
                    cursor.execute(
                        """
-                       SELECT person_id,person_name,name_of_movie,date_of_rent,date_of_return
+                       SELECT person_id,mov_issued_id AS mov_id,date_of_rent,date_of_return
                        FROM rentals
                        WHERE person_id =%s
                        ORDER BY date_of_rent DESC
@@ -231,18 +239,18 @@ def get_rental_history(db=Depends(get_db),user=Depends(Get_current_user)):  # no
 
 
 #user can do 
-@app.post("/movies/{mov_name}/rent")
-def renting(mov_name:str,current_user: dict =Depends(Get_current_user),db=Depends(get_db)):  # noqa: B008
+@app.post("/movies/{mov_id}/rent")
+def renting(mov_id:int,current_user: dict =Depends(Get_current_user),db=Depends(get_db)):  # noqa: B008
     renting_time = datetime.now (UTC) 
     with db.cursor() as cursor:
         cursor.execute(
                 """
                 SELECT mov_id,mov_name, mov_status
                 FROM movies
-                WHERE mov_name = %s
+                WHERE mov_id = %s
                 FOR UPDATE
                 """,
-                (mov_name,),
+                (mov_id,),
                         )
         current_movie = cursor.fetchone()
         if not current_movie:
@@ -263,28 +271,28 @@ def renting(mov_name:str,current_user: dict =Depends(Get_current_user),db=Depend
                             )
             cursor.execute(
                     """
-                    INSERT INTO rentals(person_id,person_name,name_of_movie,date_of_rent,date_of_return,mov_issued_id)
-                    VALUE(%s,%s, %s, %s, NULL,%s)
+                    INSERT INTO rentals(person_id,date_of_rent,date_of_return,mov_issued_id)
+                    VALUE(%s,%s, NULL,%s)
                     """,
-                    (current_user["user_id"],current_user["username"],current_movie["mov_name"],renting_time,current_movie["mov_id"]),
+                    (current_user["user_id"],renting_time,current_movie["mov_id"]),
                             )
             db.commit()
     return{"movie name":current_movie["mov_name"],
            "rented by":current_user["username"],
            "rented on":renting_time}
 
-@app.post("/movies/{mov_name}/return")
-def returning(mov_name:str,current_user=Depends(Get_current_user),db=Depends(get_db)):  # noqa: B008
+@app.post("/movies/{mov_id}/return")
+def returning(mov_id:int,current_user=Depends(Get_current_user),db=Depends(get_db)):  # noqa: B008
     renturning_time = datetime.now(UTC)  
     with db.cursor() as cursor:
         cursor.execute(
                     """
                     SELECT mov_id,mov_name,mov_status
                     FROM movies
-                    WHERE mov_name = %s
+                    WHERE mov_id = %s
                     FOR UPDATE
                     """,
-                    (mov_name,),
+                    (mov_id,),
                             )
         current_movie = cursor.fetchone()
         if not current_movie:
@@ -299,10 +307,10 @@ def returning(mov_name:str,current_user=Depends(Get_current_user),db=Depends(get
                     UPDATE rentals
                     SET date_of_return = %s
                     WHERE person_id = %s
-                    AND name_of_movie = %s
+                    AND mov_issued_id = %s
                     AND date_of_return IS NULL
                     """,
-                    (renturning_time,current_user["user_id"], current_movie["mov_name"]),
+                    (renturning_time,current_user["user_id"], current_movie["mov_id"]),
                 )
         if cursor.rowcount == 0:
             db.rollback()
@@ -323,7 +331,7 @@ def returning(mov_name:str,current_user=Depends(Get_current_user),db=Depends(get
         
         return {
                 "message": "movie returned",
-                "movie": mov_name,
+                "movie": current_movie["mov_id"],
                 "returned by": current_user["username"],
             }
 
@@ -334,7 +342,7 @@ def get_movies(db=Depends(get_db)):  # noqa: B008
     with db.cursor() as cursor:
         cursor.execute(
             """
-            SELECT mov_name, mov_rating AS mov_Rating, mov_status
+            SELECT mov_name, mov_rating, mov_status,mov_id
             FROM movies
             ORDER BY mov_id ASC
             """
@@ -343,8 +351,9 @@ def get_movies(db=Depends(get_db)):  # noqa: B008
     return [
         movie(
             mov_name=r["mov_name"],
-            mov_Rating=r["mov_Rating"],
+            mov_Rating=r["mov_rating"],
             mov_status=bool(r["mov_status"]),
+            mov_id=r["mov_id"],
         )
         for r in rows
     ]
@@ -403,4 +412,5 @@ def login(credentials:OAuth2PasswordRequestForm=Depends(),db=Depends(get_db)):  
     "token_type": "bearer",
     "message": "Login done",
     "user": found_user["username"],
+    "clearence":found_user["clearence"]
 }

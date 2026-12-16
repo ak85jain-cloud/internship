@@ -1,7 +1,14 @@
+import os
+from pathlib import Path
+
 import requests
 import streamlit as st
+from dotenv import load_dotenv
 
-API_URL = "http://127.0.0.1:8000"
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / "my_env.env")
+
+API_URL = os.getenv("API_URL", "http://127.0.0.1:8000").rstrip("/")
 
 st.title("Movie Rental ")
 
@@ -16,16 +23,26 @@ if "username" not in st.session_state:
 
 if "token" not in st.session_state:
     st.session_state["token"] = ""
-
+if "clearence" not in st.session_state:
+     st.session_state["clearence"] = ""
 
 def auth_headers() -> dict[str, str]:
     if st.session_state["token"]:
         return {"Authorization": f"Bearer {st.session_state['token']}"}
     return {}
+is_admin = st.session_state["logged_in"] and st.session_state["clearence"] == "admin"
 
 
 # Top buttons
-col1, col2, col3, col4, col5 = st.columns(5)
+if is_admin:
+    col1, col2, col3, col4, col5 = st.columns(5)
+    with col5:
+        if st.button("Admin Dashboard"):
+            st.session_state["page"] = "Admin Dashboard"
+else:
+        col1, col2, col3, col4 = st.columns(4)
+        if st.session_state["page"]=="Admin Dashboard":
+            st.session_state["page"]="Home"
 
 with col1:
     if st.button("Home"):
@@ -43,9 +60,7 @@ with col4:
     if st.button("User Actions"):
         st.session_state["page"] = "User Actions"
 
-with col5:
-    if st.button("Admin Dashboard"):
-        st.session_state["page"] = "Admin Dashboard"
+
 
 
 # HOME
@@ -65,10 +80,11 @@ if st.session_state["page"] == "Home":
             else:
                 for m in movies_list:
                     status_label = "Rented"
+                    movieID="mov_id"
                     if m.get("mov_status") == True:
                         status_label="avalable"
                     st.write(
-                        f"**{m.get('mov_name')}** — Rating: `{m.get('mov_Rating')}` — Status: `{status_label}`"
+                        f"**{m.get('mov_name')}** — Rating: `{m.get('mov_Rating')}` — Status: `{status_label}`— MOVIE_ID: `{m.get('mov_id')}` "
                     )
         else:
             st.error(f"Could not fetch movies ({res.status_code}): {res.text}")
@@ -104,6 +120,7 @@ elif st.session_state["page"] == "Login":
                             st.session_state["logged_in"] = True
                             st.session_state["username"] = data.get("user", username.strip())
                             st.session_state["token"] = data.get("access_token", "")
+                            st.session_state["clearence"]=data.get("clearence","")
                             st.success(data.get("message", "Login successful!"))
                             st.rerun()
                         else:
@@ -116,6 +133,7 @@ elif st.session_state["page"] == "Login":
             st.session_state["logged_in"] = False
             st.session_state["username"] = ""
             st.session_state["token"] = ""
+            st.session_state["clearence"]=""
             st.rerun()
 
 
@@ -130,7 +148,7 @@ elif st.session_state["page"] == "Register":
 
         if submit:
             if username.strip() == ""  or password == "":
-                st.error("Please fill all required fields (username, password, clearence)")
+                st.error("Please fill all required fields (username, password)")
             else:
                 try:
                     response = requests.post(
@@ -159,18 +177,18 @@ elif st.session_state["page"] == "User Actions":
     else:
         st.info(f"Acting as: {st.session_state['username']}")
 
-        mov_name = st.text_input("Movie name")
+        mov_id = st.text_input("Movie id")
         c_rent, c_return = st.columns(2)
 
         with c_rent:
             if st.button("Rent Movie"):
-                if mov_name.strip() == "":
-                    st.error("Enter a movie name.")
+                if mov_id.strip() == "":
+                    st.error("Enter a movie id.")
                 else:
                     try:
                         res = requests.post(
-                            f"{API_URL}/movies/{mov_name}/rent",
-                            params={"mov_name": mov_name.strip()},
+                            f"{API_URL}/movies/{mov_id}/rent",
+                            params={"mov_id": mov_id.strip()},
                             headers=auth_headers(),
                             timeout=5,
                         )
@@ -184,13 +202,13 @@ elif st.session_state["page"] == "User Actions":
 
         with c_return:
             if st.button("Return Movie"):
-                if mov_name.strip() == "":
+                if mov_id.strip() == "":
                     st.error("Enter a movie name.")
                 else:
                     try:
                         res = requests.post(
-                            f"{API_URL}/movies/{mov_name}/return",
-                            params={"mov_name": mov_name.strip()},
+                            f"{API_URL}/movies/{mov_id}/return",
+                            params={"mov_name": mov_id.strip()},
                             headers=auth_headers(),
                             timeout=5,
                         )
@@ -222,83 +240,85 @@ elif st.session_state["page"] == "User Actions":
 # Admin 
 elif st.session_state["page"] == "Admin Dashboard":
     st.header("Admin Dashboard")
-
-    if not st.session_state["logged_in"]:
-        st.warning("Please log in with an admin account first.")
+    if not is_admin:
+        st.warning("admin access req")
     else:
-        st.subheader("Add Movie")
-        with st.form("add_movie_form"):
-            new_mov_name = st.text_input("Movie Name")
-            new_mov_rating = st.number_input("Movie Rating", min_value=0, max_value=10, step=1, value=8)
-            add_submit = st.form_submit_button("Create Movie")
+        if not st.session_state["logged_in"]:
+            st.warning("Please log in with an admin account first.")
+        else:
+            st.subheader("Add Movie")
+            with st.form("add_movie_form"):
+                new_mov_name = st.text_input("Movie Name")
+                new_mov_rating = st.number_input("Movie Rating", min_value=0, max_value=10, step=1, value=8)
+                add_submit = st.form_submit_button("Create Movie")
 
-            if add_submit:
-                if new_mov_name.strip() == "":
-                    st.error("Movie name cannot be empty.")
-                else:
-                    try:
-                        res = requests.post(
-                            f"{API_URL}/movies/",
-                            json={
-                                "mov_name": new_mov_name.strip(),
-                                "mov_Rating": int(new_mov_rating),
-                            },
-                            headers=auth_headers(),
-                            timeout=5,
-                        )
-                        if res.status_code == 200:
-                            st.success("Movie created!")
-                            st.json(res.json())
-                        else:
-                            st.error(f"Create failed ({res.status_code}): {res.text}")
-                    except requests.RequestException as exc:
-                        st.error(f"Cannot reach FastAPI backend: {exc}")
-
-        st.subheader("Update Movie")
-        with st.form("update_movie_form"):
-            mov_id = st.text_input("Current Movie id")
-            updated_name = st.text_input("New Movie Name")
-            updated_rating = st.number_input("New Rating", min_value=0, max_value=10, step=1, value=8)
-            upd_submit = st.form_submit_button("Update Movie")
-            if upd_submit:
-                if mov_id == "" or updated_name.strip() == "":
-                    st.error("entered invalid id or invalid updated name")
-                else:
-                    try:
-                        res = requests.patch(
-                            f"{API_URL}/movies/{mov_id}",
-                            json={
-                                "name": updated_name.strip(),
-                                "rating": int(updated_rating),
-                            },
-                            headers=auth_headers(),
-                            timeout=5,
-                        )
-                        if res.status_code == 200:
-                            st.success("Movie updated!")
-                            st.json(res.json())
-                        else:
-                            st.error(f"Update failed ({res.status_code}): {res.text}")
-                    except requests.RequestException as exc:
-                        st.error(f"Cannot reach FastAPI backend: {exc}")
-
-        st.subheader("Delete Movie")
-        del_id = st.text_input("Movie Name to Delete")
-        if st.button("Delete Movie"):
-            if del_id == "":
-                st.error("Enter a valid id")
-            else:
-                try:
-                    res = requests.delete(
-                        f"{API_URL}/movie/{int(del_id.strip())}",
-                        headers=auth_headers(),
-                        timeout=5,
-                    )
-                    if res.status_code == 200:
-                        st.success("Movie deleted!")
-                        st.json(res.json())
+                if add_submit:
+                    if new_mov_name.strip() == "":
+                        st.error("Movie name cannot be empty.")
                     else:
-                        st.error(f"Delete failed ({res.status_code}): {res.text}")
-                except requests.RequestException as exc:
-                    st.error(f"Cannot reach FastAPI backend: {exc}")
+                        try:
+                            res = requests.post(
+                                f"{API_URL}/movies/",
+                                json={
+                                    "mov_name": new_mov_name.strip(),
+                                    "mov_Rating": int(new_mov_rating),
+                                },
+                                headers=auth_headers(),
+                                timeout=5,
+                            )
+                            if res.status_code == 200:
+                                st.success("Movie created!")
+                                st.json(res.json())
+                            else:
+                                st.error(f"Create failed ({res.status_code}): {res.text}")
+                        except requests.RequestException as exc:
+                            st.error(f"Cannot reach FastAPI backend: {exc}")
+
+            st.subheader("Update Movie")
+            with st.form("update_movie_form"):
+                mov_id = st.text_input("Current Movie id")
+                updated_name = st.text_input("New Movie Name")
+                updated_rating = st.number_input("New Rating", min_value=0, max_value=10, step=1, value=8)
+                upd_submit = st.form_submit_button("Update Movie")
+                if upd_submit:
+                    if mov_id == "" or updated_name.strip() == "":
+                        st.error("entered invalid id or invalid updated name")
+                    else:
+                        try:
+                            res = requests.patch(
+                                f"{API_URL}/movies/{mov_id}",
+                                json={
+                                    "name": updated_name.strip(),
+                                    "rating": int(updated_rating),
+                                },
+                                headers=auth_headers(),
+                                timeout=5,
+                            )
+                            if res.status_code == 200:
+                                st.success("Movie updated!")
+                                st.json(res.json())
+                            else:
+                                st.error(f"Update failed ({res.status_code}): {res.text}")
+                        except requests.RequestException as exc:
+                            st.error(f"Cannot reach FastAPI backend: {exc}")
+
+            st.subheader("Delete Movie")
+            del_id = st.text_input("Movie id to Delete")
+            if st.button("Delete Movie"):
+                if del_id == "":
+                    st.error("Enter a valid id")
+                else:
+                    try:
+                        res = requests.delete(
+                            f"{API_URL}/movie/{int(del_id.strip())}",
+                            headers=auth_headers(),
+                            timeout=5,
+                        )
+                        if res.status_code == 200:
+                            st.success("Movie deleted!")
+                            st.json(res.json())
+                        else:
+                            st.error(f"Delete failed ({res.status_code}): {res.text}")
+                    except requests.RequestException as exc:
+                        st.error(f"Cannot reach FastAPI backend: {exc}")
 
